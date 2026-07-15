@@ -206,7 +206,7 @@ const CG = {
     let settled = false;
     const settle = (ok) => { if (!settled) { settled = true; onDone(ok); } };
     // Safety net: never leave the game hanging if no callback ever fires.
-    const watchdog = setTimeout(() => settle(true), 30000);
+    const watchdog = setTimeout(() => { adUI.end(); settle(true); }, 45000);
     try {
       this.sdk.ad.requestAd(type, {
         adStarted:  () => { adUI.begin(); },
@@ -796,7 +796,8 @@ ui.restartBtn.addEventListener("click", () => {
   const now = Date.now();
   if (game.gameOverCount % 3 === 0 && now - game.lastAdTime > 90000) {
     game.lastAdTime = now;
-    CG.requestAd("midgame", () => startRun());
+    // State guard: a late watchdog/callback must never reset a run in progress.
+    CG.requestAd("midgame", () => { if (game.state === "gameover") startRun(); });
   } else {
     startRun();
   }
@@ -808,7 +809,7 @@ ui.continueBtn.addEventListener("click", () => {
   ui.continueBtn.blur();
   ui.continueBtn.style.display = "none";
   CG.requestAd("rewarded", (rewarded) => {
-    if (rewarded) {
+    if (rewarded && game.state === "gameover") {
       game.lastAdTime = Date.now();
       game.revive();
     }
