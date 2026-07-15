@@ -126,6 +126,7 @@
   /* ---------- Ad overlay ---------- */
   #adOverlay {
     position: fixed; inset: 0;
+    pointer-events: auto;
     background: rgba(8,10,18,.92);
     display: flex; align-items: center; justify-content: center;
     font-size: 17px; font-weight: 700; letter-spacing: .15em;
@@ -146,7 +147,7 @@
 
   <button id="muteBtn" class="clickable" aria-label="Toggle sound">🔊</button>
 
-  <div id="menu" class="panel clickable">
+  <div id="menu" class="panel clickable hidden">
     <h1>SKY<span>STACK</span></h1>
     <p class="tag">Stack the blocks. Reach the sky.</p>
     <button id="playBtn" class="btn btn-play">PLAY</button>
@@ -201,15 +202,23 @@ const CG = {
    * If the SDK is unavailable or errors (e.g. adblock), we grant the
    * reward anyway so the player is never stuck (CrazyGames QA guideline).
    */
+  adBusy: false,
   requestAd(type, onDone) {
     if (!this.sdk || this.env === "disabled") { onDone(true); return; }
+    this.adBusy = true;
     let settled = false;
-    const settle = (ok) => { if (!settled) { settled = true; onDone(ok); } };
+    const settle = (ok) => { if (!settled) { settled = true; this.adBusy = false; onDone(ok); } };
     // Safety net: never leave the game hanging if no callback ever fires.
-    const watchdog = setTimeout(() => { adUI.end(); settle(true); }, 45000);
+    const bail = () => { adUI.end(); settle(true); };
+    let watchdog = setTimeout(bail, 45000);
     try {
       this.sdk.ad.requestAd(type, {
-        adStarted:  () => { adUI.begin(); },
+        adStarted:  () => {
+          // the ad is actually running: give it a fresh, longer budget
+          clearTimeout(watchdog);
+          watchdog = setTimeout(bail, 120000);
+          adUI.begin();
+        },
         adFinished: () => { clearTimeout(watchdog); adUI.end(); settle(true); },
         adError:    () => { clearTimeout(watchdog); adUI.end(); settle(true); },
       });
@@ -397,7 +406,8 @@ const game = {
 
   slideRange(w) {
     const half = Math.min(this.W0 * 1.02, W / 2);
-    return { min: -half, max: half - w };
+    // max >= min even if the window shrinks below the block width mid-run
+    return { min: -half, max: Math.max(-half, half - w) };
   },
 
   /* ---- coordinate helpers (x offsets are relative to screen center) ---- */
@@ -538,7 +548,7 @@ const game = {
       const range = this.slideRange(m.w);
       m.x += m.dir * this.moverSpeed() * dt;
       if (m.x <= range.min) { m.x = range.min; m.dir = 1; }
-      if (m.x >= range.max) { m.x = range.max; m.dir = -1; }
+      else if (m.x >= range.max) { m.x = range.max; m.dir = -1; }
     }
 
     // falling block (after tap)
@@ -754,7 +764,7 @@ const ui = {
 
 /* ---------------- Input ----------------------------------------------------- */
 function primaryAction() {
-  if (adUI.active) return;
+  if (adUI.active || CG.adBusy) return;
   if (game.state === "menu") { startRun(); return; }
   if (game.state === "playing") game.drop();
 }
@@ -769,8 +779,7 @@ window.addEventListener("keydown", (e) => {
   if (e.code === "Space" || e.code === "Enter" || e.code === "ArrowDown") {
     e.preventDefault();
     audio.ensure();
-    if (game.state === "menu") { startRun(); return; }
-    if (game.state === "playing") { game.drop(); return; }
+    primaryAction();
   }
 });
 // block iOS double-tap zoom & context menu
@@ -782,6 +791,7 @@ function startRun() {
 }
 
 ui.playBtn.addEventListener("click", () => {
+  if (game.state !== "menu") return;   // boot not finished yet, or stale click
   audio.ensure();
   audio.click();
   ui.playBtn.blur();
@@ -789,6 +799,7 @@ ui.playBtn.addEventListener("click", () => {
 });
 
 ui.restartBtn.addEventListener("click", () => {
+  if (game.state !== "gameover" || CG.adBusy || adUI.active) return;
   audio.ensure();
   audio.click();
   ui.restartBtn.blur();
@@ -804,6 +815,7 @@ ui.restartBtn.addEventListener("click", () => {
 });
 
 ui.continueBtn.addEventListener("click", () => {
+  if (game.state !== "gameover" || CG.adBusy || adUI.active) return;
   audio.ensure();
   audio.click();
   ui.continueBtn.blur();
