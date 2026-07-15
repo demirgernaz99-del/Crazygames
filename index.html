@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>Sky Stack — Tower Stacking Game</title>
 <meta name="description" content="Stack the blocks as high as you can! Tap at the perfect moment to build the tallest tower.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏗️</text></svg>">
@@ -266,7 +266,7 @@ const audio = {
       try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); }
       catch (e) { return null; }
     }
-    if (this.ctx.state === "suspended") this.ctx.resume().catch(() => {});
+    if (this.ctx.state === "suspended" && !adUI.active) this.ctx.resume().catch(() => {});
     return this.ctx;
   },
   suspend() { try { this.ctx && this.ctx.suspend(); } catch (e) {} },
@@ -275,7 +275,9 @@ const audio = {
   tone(freq, dur, type, vol, slideTo) {
     if (this.muted || adUI.active) return;
     const ctx = this.ensure();
-    if (!ctx) return;
+    // don't queue tones on a suspended context (they would all fire at
+    // once when iOS finally unlocks audio)
+    if (!ctx || ctx.state !== "running") return;
     const t = ctx.currentTime;
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
@@ -291,7 +293,7 @@ const audio = {
   noise(dur, vol) {
     if (this.muted || adUI.active) return;
     const ctx = this.ensure();
-    if (!ctx) return;
+    if (!ctx || ctx.state !== "running") return;
     const len = Math.max(1, (dur * ctx.sampleRate) | 0);
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
     const data = buf.getChannelData(0);
@@ -774,6 +776,10 @@ window.addEventListener("pointerdown", (e) => {
   audio.ensure();
   primaryAction();
 });
+// iOS grants user activation on pointerup/touchend, not touch pointerdown —
+// unlock audio here or the whole game stays silent on iPhones.
+window.addEventListener("pointerup", () => audio.ensure());
+window.addEventListener("touchend", () => audio.ensure());
 window.addEventListener("keydown", (e) => {
   if (e.repeat) return;
   if (e.code === "Space" || e.code === "Enter" || e.code === "ArrowDown") {
