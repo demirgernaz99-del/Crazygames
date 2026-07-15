@@ -1,0 +1,865 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Sky Stack — Tower Stacking Game</title>
+<meta name="description" content="Stack the blocks as high as you can! Tap at the perfect moment to build the tallest tower.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏗️</text></svg>">
+<script src="https://sdk.crazygames.com/crazygames-sdk-v3.js" onerror="window.__cgSdkFailed=true"></script>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: #101423;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: none;
+    overscroll-behavior: none;
+  }
+  #game { position: fixed; inset: 0; display: block; }
+  #ui { position: fixed; inset: 0; pointer-events: none; color: #fff; }
+  #ui .clickable { pointer-events: auto; }
+
+  /* ---------- HUD ---------- */
+  #hud {
+    position: absolute; top: 0; left: 0; right: 0;
+    padding: max(14px, env(safe-area-inset-top)) 16px 0;
+    text-align: center;
+    opacity: 0; transition: opacity .3s;
+  }
+  #hud.show { opacity: 1; }
+  #score {
+    font-size: clamp(44px, 9vmin, 76px);
+    font-weight: 800;
+    line-height: 1.05;
+    text-shadow: 0 3px 14px rgba(0,0,0,.35);
+    font-variant-numeric: tabular-nums;
+  }
+  #hudBest { font-size: 14px; font-weight: 600; opacity: .65; letter-spacing: .12em; }
+
+  #muteBtn {
+    position: absolute;
+    top: max(12px, env(safe-area-inset-top)); right: 12px;
+    width: 46px; height: 46px;
+    border: none; border-radius: 50%;
+    background: rgba(255,255,255,.12);
+    color: #fff; font-size: 21px;
+    cursor: pointer;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    transition: background .15s, transform .1s;
+  }
+  #muteBtn:active { transform: scale(.92); background: rgba(255,255,255,.22); }
+
+  /* ---------- Panels ---------- */
+  .panel {
+    position: absolute; left: 50%; top: 50%;
+    transform: translate(-50%, -50%);
+    width: min(86vw, 380px);
+    text-align: center;
+    transition: opacity .25s, transform .25s;
+  }
+  .panel.hidden { opacity: 0; transform: translate(-50%, -46%); pointer-events: none !important; visibility: hidden; }
+
+  #menu h1 {
+    font-size: clamp(42px, 11vmin, 68px);
+    font-weight: 800;
+    letter-spacing: .02em;
+    text-shadow: 0 6px 24px rgba(0,0,0,.45);
+  }
+  #menu h1 span { display: block; font-size: .55em; opacity: .9; }
+  #menu p.tag { margin: 14px 0 30px; font-size: 16px; font-weight: 500; opacity: .8; }
+
+  .btn {
+    display: block;
+    width: 100%;
+    margin: 12px auto 0;
+    padding: 17px 20px;
+    border: none; border-radius: 16px;
+    font-size: 19px; font-weight: 800;
+    letter-spacing: .06em;
+    color: #fff;
+    cursor: pointer;
+    box-shadow: 0 8px 22px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.25);
+    transition: transform .1s, filter .15s;
+  }
+  .btn:active { transform: scale(.965); filter: brightness(1.12); }
+  .btn-play    { background: linear-gradient(160deg, #21c87a, #0e9e5c); }
+  .btn-ad      { background: linear-gradient(160deg, #a866ff, #6e3bd6); }
+  .btn-restart { background: linear-gradient(160deg, #ff9b3d, #f06522); }
+  .btn small { display: block; font-size: 12px; font-weight: 600; opacity: .8; letter-spacing: .1em; margin-top: 3px; }
+
+  #menuBest { font-size: 14px; font-weight: 700; letter-spacing: .14em; opacity: .7; margin-top: 26px; }
+
+  #tapHint {
+    position: absolute; left: 0; right: 0; bottom: 12vh;
+    text-align: center;
+    font-size: 15px; font-weight: 700; letter-spacing: .2em;
+    opacity: 0; transition: opacity .3s;
+    text-shadow: 0 2px 10px rgba(0,0,0,.4);
+  }
+  #tapHint.show { opacity: .85; animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+
+  /* ---------- Game over ---------- */
+  #over .label { font-size: 15px; font-weight: 700; letter-spacing: .25em; opacity: .75; }
+  #overScore {
+    font-size: clamp(64px, 16vmin, 110px);
+    font-weight: 800; line-height: 1.1;
+    text-shadow: 0 6px 24px rgba(0,0,0,.45);
+    font-variant-numeric: tabular-nums;
+  }
+  #overBest { font-size: 15px; font-weight: 700; letter-spacing: .14em; opacity: .7; margin-bottom: 24px; }
+  #newBest {
+    display: inline-block;
+    background: linear-gradient(160deg, #ffd23d, #ffa726);
+    color: #4a2c00;
+    font-size: 13px; font-weight: 800; letter-spacing: .12em;
+    padding: 6px 14px; border-radius: 999px;
+    margin-bottom: 14px;
+    animation: pop .4s cubic-bezier(.2,1.6,.4,1);
+  }
+  @keyframes pop { from { transform: scale(.4); } }
+
+  /* ---------- Ad overlay ---------- */
+  #adOverlay {
+    position: fixed; inset: 0;
+    background: rgba(8,10,18,.92);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 17px; font-weight: 700; letter-spacing: .15em;
+    z-index: 50;
+    transition: opacity .2s;
+  }
+  #adOverlay.hidden { opacity: 0; pointer-events: none; visibility: hidden; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="ui">
+  <div id="hud">
+    <div id="score">0</div>
+    <div id="hudBest">BEST 0</div>
+  </div>
+
+  <button id="muteBtn" class="clickable" aria-label="Toggle sound">🔊</button>
+
+  <div id="menu" class="panel clickable">
+    <h1>SKY<span>STACK</span></h1>
+    <p class="tag">Stack the blocks. Reach the sky.</p>
+    <button id="playBtn" class="btn btn-play">PLAY</button>
+    <div id="menuBest"></div>
+  </div>
+
+  <div id="over" class="panel clickable hidden">
+    <div id="newBest" style="display:none">★ NEW BEST ★</div>
+    <div class="label">SCORE</div>
+    <div id="overScore">0</div>
+    <div id="overBest">BEST 0</div>
+    <button id="continueBtn" class="btn btn-ad">▶ CONTINUE<small>WATCH AD TO KEEP YOUR TOWER</small></button>
+    <button id="restartBtn" class="btn btn-restart">RESTART</button>
+  </div>
+
+  <div id="tapHint">TAP TO DROP</div>
+
+  <div id="adOverlay" class="hidden">AD PLAYING…</div>
+</div>
+
+<script>
+"use strict";
+/* =========================================================================
+ *  SKY STACK — a one-tap tower stacking game (CrazyGames-ready)
+ * ========================================================================= */
+
+/* ---------------- CrazyGames SDK wrapper (safe no-op fallback) ---------- */
+const CG = {
+  sdk: null,
+  env: "disabled",
+  ready: false,
+
+  async init() {
+    try {
+      if (window.CrazyGames && window.CrazyGames.SDK) {
+        await window.CrazyGames.SDK.init();
+        this.sdk = window.CrazyGames.SDK;
+        this.env = this.sdk.environment || "disabled";
+      }
+    } catch (e) { this.sdk = null; }
+    this.ready = true;
+  },
+  loadingStart() { try { this.sdk && this.sdk.game.loadingStart(); } catch (e) {} },
+  loadingStop()  { try { this.sdk && this.sdk.game.loadingStop(); }  catch (e) {} },
+  gameplayStart(){ try { this.sdk && this.sdk.game.gameplayStart(); } catch (e) {} },
+  gameplayStop() { try { this.sdk && this.sdk.game.gameplayStop(); }  catch (e) {} },
+  happytime()    { try { this.sdk && this.sdk.game.happytime(); }     catch (e) {} },
+
+  /**
+   * Request an ad. onDone(success) is always called exactly once.
+   * For "rewarded", success=true means the reward should be granted.
+   * If the SDK is unavailable or errors (e.g. adblock), we grant the
+   * reward anyway so the player is never stuck (CrazyGames QA guideline).
+   */
+  requestAd(type, onDone) {
+    if (!this.sdk || this.env === "disabled") { onDone(true); return; }
+    let settled = false;
+    const settle = (ok) => { if (!settled) { settled = true; onDone(ok); } };
+    // Safety net: never leave the game hanging if no callback ever fires.
+    const watchdog = setTimeout(() => settle(true), 30000);
+    try {
+      this.sdk.ad.requestAd(type, {
+        adStarted:  () => { adUI.begin(); },
+        adFinished: () => { clearTimeout(watchdog); adUI.end(); settle(true); },
+        adError:    () => { clearTimeout(watchdog); adUI.end(); settle(true); },
+      });
+    } catch (e) {
+      clearTimeout(watchdog); adUI.end(); settle(true);
+    }
+  },
+};
+
+/* Mute + pause bookkeeping while an ad plays */
+const adUI = {
+  overlay: null,
+  active: false,
+  begin() {
+    this.active = true;
+    audio.suspend();
+    this.overlay.classList.remove("hidden");
+  },
+  end() {
+    if (!this.active) return;
+    this.active = false;
+    audio.resume();
+    this.overlay.classList.add("hidden");
+  },
+};
+
+/* ---------------- Persistent storage (guarded) --------------------------- */
+const store = {
+  get(key, fallback) {
+    try { const v = localStorage.getItem(key); return v === null ? fallback : v; }
+    catch (e) { return fallback; }
+  },
+  set(key, value) {
+    try { localStorage.setItem(key, value); } catch (e) {}
+  },
+};
+
+/* ---------------- Audio (WebAudio, no external assets) ------------------- */
+const audio = {
+  ctx: null,
+  muted: store.get("skystack.muted", "0") === "1",
+
+  ensure() {
+    if (!this.ctx) {
+      try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); }
+      catch (e) { return null; }
+    }
+    if (this.ctx.state === "suspended") this.ctx.resume().catch(() => {});
+    return this.ctx;
+  },
+  suspend() { try { this.ctx && this.ctx.suspend(); } catch (e) {} },
+  resume()  { try { this.ctx && !adUI.active && this.ctx.resume(); } catch (e) {} },
+
+  tone(freq, dur, type, vol, slideTo) {
+    if (this.muted || adUI.active) return;
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t);
+    if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + dur + 0.02);
+  },
+  noise(dur, vol) {
+    if (this.muted || adUI.active) return;
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const len = Math.max(1, (dur * ctx.sampleRate) | 0);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = ctx.createBufferSource();
+    const g = ctx.createGain();
+    const filt = ctx.createBiquadFilter();
+    filt.type = "highpass";
+    filt.frequency.value = 900;
+    src.buffer = buf;
+    g.gain.value = vol;
+    src.connect(filt).connect(g).connect(ctx.destination);
+    src.start();
+  },
+
+  drop()    { this.tone(150, 0.14, "sine", 0.5, 70); },
+  slice()   { this.noise(0.09, 0.28); this.tone(240, 0.1, "triangle", 0.18, 140); },
+  perfect(combo) {
+    const semis = [0, 4, 7, 12, 16, 19, 24];
+    const f = 523 * Math.pow(2, semis[Math.min(combo - 1, semis.length - 1)] / 12);
+    this.tone(f, 0.22, "sine", 0.4);
+    this.tone(f * 2, 0.3, "sine", 0.12);
+  },
+  gameover() { this.tone(300, 0.5, "sawtooth", 0.22, 70); },
+  click()    { this.tone(600, 0.06, "sine", 0.2); },
+};
+
+/* ---------------- Canvas & resize ---------------------------------------- */
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+let W = 0, H = 0, DPR = 1;
+
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = Math.round(W * DPR);
+  canvas.height = Math.round(H * DPR);
+  canvas.style.width = W + "px";
+  canvas.style.height = H + "px";
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  game.onResize();
+}
+
+/* ---------------- Game ---------------------------------------------------- */
+const game = {
+  state: "boot",           // boot | menu | playing | dropping | miss | gameover
+  blocks: [],              // placed blocks: {x (offset from center), w, hue, age}
+  debris: [],              // falling cut-offs: {x, y, w, h, vx, vy, rot, vr, hue}
+  particles: [],
+  effects: [],             // perfect rings + floating texts
+  mover: null,             // {x, w, dir, yOff, vy, hue}
+  score: 0,
+  best: parseInt(store.get("skystack.best", "0"), 10) || 0,
+  combo: 0,
+  baseHue: 210,
+  camY: 0, camTarget: 0,
+  shake: 0,
+  missTimer: 0,
+  reviveUsed: false,
+  gameOverCount: 0,
+  lastAdTime: 0,
+
+  // layout metrics (recomputed on resize)
+  W0: 300, BH: 32, cx: 0, groundY: 0,
+  PERFECT_TOL: 8,
+
+  onResize() {
+    this.cx = W / 2;
+    this.W0 = Math.min(W * 0.62, 340);
+    this.BH = Math.max(22, Math.min(H * 0.048, 38));
+    this.groundY = H - Math.max(H * 0.06, 30);
+    this.PERFECT_TOL = Math.max(6, this.W0 * 0.028);
+  },
+
+  reset() {
+    this.blocks = [{ x: -this.W0 / 2, w: this.W0, hue: 0, age: 1 }];
+    this.debris = [];
+    this.particles = [];
+    this.effects = [];
+    this.score = 0;
+    this.combo = 0;
+    this.camY = 0;
+    this.camTarget = 0;
+    this.shake = 0;
+    this.reviveUsed = false;
+    this.baseHue = Math.random() * 360;
+    this.spawnMover();
+  },
+
+  topBlock() { return this.blocks[this.blocks.length - 1]; },
+
+  moverSpeed() {
+    const n = this.blocks.length - 1;
+    return this.W0 * Math.min(0.62 + n * 0.028, 1.5);
+  },
+
+  spawnMover() {
+    const top = this.topBlock();
+    const w = top.w;
+    const fromLeft = this.blocks.length % 2 === 0;
+    const range = this.slideRange(w);
+    this.mover = {
+      x: fromLeft ? range.min : range.max,
+      w,
+      dir: fromLeft ? 1 : -1,
+      yOff: 0,
+      vy: 0,
+      hue: this.blocks.length,
+    };
+  },
+
+  slideRange(w) {
+    const half = Math.min(this.W0 * 1.02, W / 2);
+    return { min: -half, max: half - w };
+  },
+
+  /* ---- coordinate helpers (x offsets are relative to screen center) ---- */
+  blockScreenY(index) {
+    return this.groundY - (index + 1) * this.BH + this.camY;
+  },
+  hueOf(i) { return (this.baseHue + i * 5.2) % 360; },
+  colorOf(i, l) { return `hsl(${this.hueOf(i)}, 62%, ${l}%)`; },
+
+  start() {
+    this.reset();
+    this.state = "playing";
+    ui.showPlaying();
+    CG.gameplayStart();
+  },
+
+  drop() {
+    if (this.state !== "playing") return;
+    this.state = "dropping";
+    this.mover.vy = 0;
+    this.mover.yOff = -this.BH * 2.2;   // visual fall distance
+    audio.click();
+  },
+
+  resolveDrop() {
+    const m = this.mover;
+    const top = this.topBlock();
+    const overlapStart = Math.max(m.x, top.x);
+    const overlapEnd = Math.min(m.x + m.w, top.x + top.w);
+    const overlap = overlapEnd - overlapStart;
+    const index = this.blocks.length;          // index this block will occupy
+    const y = this.blockScreenY(index);
+
+    if (overlap <= 0) {
+      /* -------- complete miss: whole block falls, game over -------- */
+      this.debris.push({
+        x: m.x, y, w: m.w, h: this.BH,
+        vx: m.dir * 60, vy: 120, rot: 0,
+        vr: (m.x > top.x ? 1 : -1) * 2.4, hue: index,
+      });
+      this.mover = null;
+      this.state = "miss";
+      this.missTimer = 0.75;
+      this.combo = 0;
+      audio.gameover();
+      this.shake = 8;
+      return;
+    }
+
+    const isPerfect = Math.abs(m.x - top.x) <= this.PERFECT_TOL && Math.abs(m.w - top.w) < 1;
+
+    if (isPerfect) {
+      /* -------- perfect placement -------- */
+      this.combo++;
+      let w = top.w;
+      // reward streaks: block grows back a little every 4 perfects in a row
+      if (this.combo % 4 === 0) w = Math.min(w + this.W0 * 0.05, this.W0);
+      this.blocks.push({ x: top.x + (top.w - w) / 2, w, hue: index, age: 0 });
+      const bonus = Math.min(this.combo, 5);
+      this.score += 1 + bonus;
+      audio.perfect(this.combo);
+      this.effects.push({ type: "ring", x: top.x, index, w: top.w, age: 0 });
+      this.effects.push({ type: "text", text: `PERFECT +${bonus}`, index, age: 0 });
+      this.burst(this.cx + top.x + top.w / 2, y + this.BH / 2, this.hueOf(index), 14);
+      if (this.combo === 4) CG.happytime();
+    } else {
+      /* -------- partial overlap: slice off the overhang -------- */
+      this.combo = 0;
+      const cutW = m.w - overlap;
+      const cutX = m.x < top.x ? m.x : overlapEnd;
+      this.debris.push({
+        x: cutX, y, w: cutW, h: this.BH,
+        vx: (cutX < top.x ? -1 : 1) * 40, vy: 60,
+        rot: 0, vr: (cutX < top.x ? -1 : 1) * 3, hue: index,
+      });
+      this.blocks.push({ x: overlapStart, w: overlap, hue: index, age: 0 });
+      this.score += 1;
+      audio.drop();
+      audio.slice();
+      this.burst(this.cx + cutX + cutW / 2, y + this.BH / 2, this.hueOf(index), 6);
+    }
+
+    this.shake = isPerfect ? 3 : 2;
+    this.mover = null;
+    this.camTarget = Math.max(0, (this.blocks.length + 1) * this.BH - (this.groundY - H * 0.42));
+    ui.setScore(this.score);
+    this.state = "playing";
+    this.spawnMover();
+  },
+
+  gameOver() {
+    this.state = "gameover";
+    this.gameOverCount++;
+    CG.gameplayStop();
+    const isNewBest = this.score > this.best;
+    if (isNewBest) {
+      this.best = this.score;
+      store.set("skystack.best", String(this.best));
+      if (this.score >= 10) CG.happytime();
+    }
+    ui.showGameOver(this.score, this.best, isNewBest, !this.reviveUsed && this.score >= 3);
+  },
+
+  /** Revive after rewarded ad: keep the tower, continue with a fresh block. */
+  revive() {
+    this.reviveUsed = true;
+    this.debris = [];
+    this.state = "playing";
+    this.spawnMover();
+    ui.showPlaying();
+    ui.setScore(this.score);
+    CG.gameplayStart();
+  },
+
+  burst(x, y, hue, n) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 60 + Math.random() * 180;
+      this.particles.push({
+        x, y,
+        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 60,
+        life: 0.5 + Math.random() * 0.4, age: 0,
+        size: 2.5 + Math.random() * 3.5,
+        color: `hsl(${hue}, 70%, ${60 + Math.random() * 25}%)`,
+      });
+    }
+  },
+
+  /* ------------------------------ update -------------------------------- */
+  update(dt) {
+    // camera
+    this.camY += (this.camTarget - this.camY) * Math.min(1, dt * 6);
+    if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 30);
+
+    // moving block
+    if (this.state === "playing" && this.mover) {
+      const m = this.mover;
+      const range = this.slideRange(m.w);
+      m.x += m.dir * this.moverSpeed() * dt;
+      if (m.x <= range.min) { m.x = range.min; m.dir = 1; }
+      if (m.x >= range.max) { m.x = range.max; m.dir = -1; }
+    }
+
+    // falling block (after tap)
+    if (this.state === "dropping" && this.mover) {
+      const m = this.mover;
+      m.vy += 4600 * dt;
+      m.yOff += m.vy * dt;
+      if (m.yOff >= 0) this.resolveDrop();
+    }
+
+    // miss -> short pause so the player sees the block fall
+    if (this.state === "miss") {
+      this.missTimer -= dt;
+      if (this.missTimer <= 0) this.gameOver();
+    }
+
+    // debris
+    for (let i = this.debris.length - 1; i >= 0; i--) {
+      const d = this.debris[i];
+      d.vy += 1400 * dt;
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      d.rot += d.vr * dt;
+      if (d.y > H + 120) this.debris.splice(i, 1);
+    }
+
+    // particles
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.age += dt;
+      if (p.age >= p.life) { this.particles.splice(i, 1); continue; }
+      p.vy += 500 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+    }
+
+    // effects
+    for (let i = this.effects.length - 1; i >= 0; i--) {
+      const e = this.effects[i];
+      e.age += dt;
+      if (e.age > 0.8) this.effects.splice(i, 1);
+    }
+
+    // landing squash animation
+    for (const b of this.blocks) if (b.age < 1) b.age = Math.min(1, b.age + dt * 8);
+  },
+
+  /* ------------------------------ render -------------------------------- */
+  render() {
+    // background: hue drifts as the tower grows
+    const height = this.blocks.length;
+    const hTop = (this.baseHue + 180 + height * 2) % 360;
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, `hsl(${hTop}, 42%, 13%)`);
+    grad.addColorStop(1, `hsl(${(hTop + 40) % 360}, 38%, 22%)`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+    this.renderBgDots();
+
+    ctx.save();
+    if (this.shake > 0) {
+      ctx.translate((Math.random() - 0.5) * this.shake, (Math.random() - 0.5) * this.shake);
+    }
+
+    // placed blocks (only those on screen)
+    for (let i = 0; i < this.blocks.length; i++) {
+      const y = this.blockScreenY(i);
+      if (y > H + this.BH || y < -this.BH * 2) continue;
+      const b = this.blocks[i];
+      const squash = b.age < 1 ? 1 + (1 - b.age) * 0.18 : 1;
+      this.drawBlock(this.cx + b.x, y, b.w, b.hue, squash);
+    }
+
+    // ground
+    ctx.fillStyle = "rgba(0,0,0,.30)";
+    ctx.fillRect(0, this.groundY + this.camY, W, H);
+
+    // moving / falling block
+    if (this.mover && (this.state === "playing" || this.state === "dropping")) {
+      const m = this.mover;
+      const restY = this.blockScreenY(this.blocks.length);
+      const slideY = restY - this.BH * 2.2;
+      const y = this.state === "dropping" ? restY + m.yOff : slideY;
+      // alignment shadow on the target layer
+      ctx.fillStyle = "rgba(0,0,0,.18)";
+      ctx.fillRect(this.cx + m.x, restY, m.w, this.BH);
+      this.drawBlock(this.cx + m.x, y, m.w, m.hue, 1);
+    }
+
+    // debris
+    for (const d of this.debris) {
+      ctx.save();
+      ctx.translate(this.cx + d.x + d.w / 2, d.y + d.h / 2);
+      ctx.rotate(d.rot);
+      ctx.fillStyle = this.colorOf(d.hue, 52);
+      ctx.fillRect(-d.w / 2, -d.h / 2, d.w, d.h);
+      ctx.restore();
+    }
+
+    // particles
+    for (const p of this.particles) {
+      const a = 1 - p.age / p.life;
+      ctx.globalAlpha = a;
+      ctx.fillStyle = p.color;
+      ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+    }
+    ctx.globalAlpha = 1;
+
+    // effects
+    for (const e of this.effects) {
+      const t = e.age / 0.8;
+      const ey = this.blockScreenY(e.index);
+      if (e.type === "ring") {
+        const grow = t * 26;
+        ctx.globalAlpha = (1 - t) * 0.9;
+        ctx.strokeStyle = "#fff";
+        ctx.lineWidth = 3 * (1 - t) + 0.5;
+        ctx.strokeRect(this.cx + e.x - grow, ey - grow, e.w + grow * 2, this.BH + grow * 2);
+      } else {
+        ctx.globalAlpha = 1 - t;
+        ctx.fillStyle = "#ffe27a";
+        ctx.font = "800 17px -apple-system, 'Segoe UI', Roboto, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(e.text, this.cx, ey - 12 - t * 34);
+      }
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+  },
+
+  bgDots: null,
+  renderBgDots() {
+    if (!this.bgDots) {
+      this.bgDots = [];
+      for (let i = 0; i < 16; i++) {
+        this.bgDots.push({ x: Math.random(), y: Math.random(), r: 20 + Math.random() * 60, s: 0.2 + Math.random() * 0.5 });
+      }
+    }
+    ctx.fillStyle = "rgba(255,255,255,.045)";
+    const scroll = this.camY * 0.15;
+    for (const d of this.bgDots) {
+      const y = ((d.y * H + scroll * d.s) % (H + 160)) - 80;
+      ctx.beginPath();
+      ctx.arc(d.x * W, y, d.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  },
+
+  drawBlock(x, y, w, hueIndex, squash) {
+    const h = this.BH * squash;
+    const yAdj = y + this.BH - h;
+    // front face
+    ctx.fillStyle = this.colorOf(hueIndex, 52);
+    ctx.fillRect(x, yAdj, w, h);
+    // top highlight strip (pseudo-3D)
+    ctx.fillStyle = this.colorOf(hueIndex, 66);
+    ctx.fillRect(x, yAdj, w, Math.max(3, h * 0.18));
+    // side shading
+    ctx.fillStyle = "rgba(0,0,0,.18)";
+    ctx.fillRect(x + w - Math.max(3, w * 0.02), yAdj, Math.max(3, w * 0.02), h);
+  },
+};
+
+/* ---------------- UI wiring ------------------------------------------------ */
+const ui = {
+  hud: document.getElementById("hud"),
+  score: document.getElementById("score"),
+  hudBest: document.getElementById("hudBest"),
+  menu: document.getElementById("menu"),
+  menuBest: document.getElementById("menuBest"),
+  over: document.getElementById("over"),
+  overScore: document.getElementById("overScore"),
+  overBest: document.getElementById("overBest"),
+  newBest: document.getElementById("newBest"),
+  continueBtn: document.getElementById("continueBtn"),
+  restartBtn: document.getElementById("restartBtn"),
+  playBtn: document.getElementById("playBtn"),
+  muteBtn: document.getElementById("muteBtn"),
+  tapHint: document.getElementById("tapHint"),
+
+  setScore(v) { this.score.textContent = v; },
+
+  showMenu() {
+    this.menu.classList.remove("hidden");
+    this.over.classList.add("hidden");
+    this.hud.classList.remove("show");
+    this.tapHint.classList.remove("show");
+    this.menuBest.textContent = game.best > 0 ? `BEST · ${game.best}` : "";
+  },
+  showPlaying() {
+    this.menu.classList.add("hidden");
+    this.over.classList.add("hidden");
+    this.hud.classList.add("show");
+    this.setScore(game.score);
+    this.hudBest.textContent = `BEST ${game.best}`;
+    this.tapHint.classList.add("show");
+    clearTimeout(this._hintT);
+    this._hintT = setTimeout(() => this.tapHint.classList.remove("show"), 2600);
+  },
+  showGameOver(score, best, isNewBest, canRevive) {
+    this.hud.classList.remove("show");
+    this.tapHint.classList.remove("show");
+    this.overScore.textContent = score;
+    this.overBest.textContent = `BEST ${best}`;
+    this.newBest.style.display = isNewBest ? "inline-block" : "none";
+    this.continueBtn.style.display = canRevive ? "block" : "none";
+    this.over.classList.remove("hidden");
+  },
+  updateMute() {
+    this.muteBtn.textContent = audio.muted ? "🔇" : "🔊";
+  },
+};
+
+/* ---------------- Input ----------------------------------------------------- */
+function primaryAction() {
+  if (adUI.active) return;
+  if (game.state === "menu") { startRun(); return; }
+  if (game.state === "playing") game.drop();
+}
+
+window.addEventListener("pointerdown", (e) => {
+  if (e.target.closest("button") || e.target.closest(".panel")) return;
+  audio.ensure();
+  primaryAction();
+});
+window.addEventListener("keydown", (e) => {
+  if (e.repeat) return;
+  if (e.code === "Space" || e.code === "Enter" || e.code === "ArrowDown") {
+    e.preventDefault();
+    audio.ensure();
+    if (game.state === "menu") { startRun(); return; }
+    if (game.state === "playing") { game.drop(); return; }
+  }
+});
+// block iOS double-tap zoom & context menu
+document.addEventListener("dblclick", (e) => e.preventDefault());
+document.addEventListener("contextmenu", (e) => e.preventDefault());
+
+function startRun() {
+  game.start();
+}
+
+ui.playBtn.addEventListener("click", () => {
+  audio.ensure();
+  audio.click();
+  ui.playBtn.blur();
+  startRun();
+});
+
+ui.restartBtn.addEventListener("click", () => {
+  audio.ensure();
+  audio.click();
+  ui.restartBtn.blur();
+  // Interstitial ad every 3rd game over, at most once per 90 seconds.
+  const now = Date.now();
+  if (game.gameOverCount % 3 === 0 && now - game.lastAdTime > 90000) {
+    game.lastAdTime = now;
+    CG.requestAd("midgame", () => startRun());
+  } else {
+    startRun();
+  }
+});
+
+ui.continueBtn.addEventListener("click", () => {
+  audio.ensure();
+  audio.click();
+  ui.continueBtn.blur();
+  ui.continueBtn.style.display = "none";
+  CG.requestAd("rewarded", (rewarded) => {
+    if (rewarded) {
+      game.lastAdTime = Date.now();
+      game.revive();
+    }
+  });
+});
+
+ui.muteBtn.addEventListener("click", () => {
+  audio.muted = !audio.muted;
+  store.set("skystack.muted", audio.muted ? "1" : "0");
+  ui.updateMute();
+  if (!audio.muted) { audio.ensure(); audio.click(); }
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) audio.suspend();
+  else if (!audio.muted) audio.resume();
+});
+
+/* ---------------- Main loop -------------------------------------------------- */
+let lastT = 0;
+function frame(t) {
+  const dt = Math.min((t - lastT) / 1000 || 0, 0.05);
+  lastT = t;
+  if (!adUI.active) {
+    game.update(dt);
+    game.render();
+  }
+  requestAnimationFrame(frame);
+}
+
+/* ---------------- Boot -------------------------------------------------------- */
+async function boot() {
+  adUI.overlay = document.getElementById("adOverlay");
+  ui.updateMute();
+  resize();
+  window.addEventListener("resize", resize);
+  window.addEventListener("orientationchange", resize);
+
+  // Don't let a slow/blocked SDK hold up the game.
+  await Promise.race([CG.init(), new Promise((r) => setTimeout(r, 3000))]);
+  CG.loadingStart();
+
+  game.reset();          // build an idle tower behind the menu
+  game.state = "menu";
+  ui.showMenu();
+  requestAnimationFrame(frame);
+
+  CG.loadingStop();
+}
+
+boot();
+</script>
+</body>
+</html>
